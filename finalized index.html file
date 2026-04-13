@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reaction Time Experiment & Analytics</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.0.1"></script>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #f4f7f6;
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    #welcome {
+      text-align: center;
+      background: white;
+      padding: 40px;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+      max-width: 400px;
+      width: 90%;
+    }
+
+    #task {
+      display: none;
+      width: 100vw;
+      height: 100vh;
+      background: white;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #circle {
+      width: 100px;
+      height: 100px;
+      background: #ff4757;
+      border-radius: 50%;
+      position: absolute;
+      display: none;
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+
+    #circle:active {
+      transform: scale(0.9);
+    }
+
+    #chart-container {
+      display: none;
+      width: 80%;
+      max-width: 900px;
+      height: 520px;
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+      text-align: center;
+      box-sizing: border-box;
+    }
+
+    #resultsChart {
+      width: 100%;
+      height: 380px !important;
+      margin-top: 20px;
+    }
+
+    input {
+      padding: 12px;
+      margin: 15px 0;
+      width: 80%;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      box-sizing: border-box;
+    }
+
+    button {
+      padding: 12px 24px;
+      cursor: pointer;
+      background: #2f3542;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-weight: bold;
+    }
+
+    button:hover {
+      background: #57606f;
+    }
+
+    h1 {
+      color: #2f3542;
+      margin-top: 0;
+    }
+
+    p {
+      color: #444;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="welcome">
+    <h1>Reaction Task</h1>
+    <p>Enter your Participant ID to begin. If left blank, one will be assigned automatically.</p>
+    <input type="text" id="pID" placeholder="Participant ID" />
+    <br />
+    <button onclick="startTask()">Start Experiment</button>
+  </div>
+
+  <div id="task">
+    <div id="circle" onmousedown="handleCircleClick(event)"></div>
+  </div>
+
+  <div id="chart-container">
+    <h1>Results vs. Community</h1>
+    <p id="status-msg">Submitting data and loading histogram...</p>
+    <canvas id="resultsChart"></canvas>
+    <br />
+    <button onclick="resetExperiment()">Restart Task</button>
+  </div>
+
+  <script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxL-3n2jzy5UuSHm7hmaHGaJ9Ntiz0Mf-WC27b7VNChKaOYDmu2YgnumPWLOOAJ_GNN/exec";
+    const TOTAL_TRIALS = 10;
+    const CIRCLE_SIZE = 100;
+    const INTER_TRIAL_DELAY = 500;
+
+    let trials = [];
+    let count = 0;
+    let startTime = 0;
+    let participantId = "";
+    let chartInstance = null;
+
+    function generateRandomId(length = 8) {
+      const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+      let result = "";
+      for (let i = 0; i < length; i++) {
+        result += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return result;
+    }
+
+    function startTask() {
+      participantId = document.getElementById("pID").value.trim() || generateRandomId();
+
+      document.getElementById("welcome").style.display = "none";
+      document.getElementById("chart-container").style.display = "none";
+      document.getElementById("task").style.display = "block";
+
+      trials = [];
+      count = 0;
+
+      setTimeout(spawnCircle, 800);
+    }
+
+    function spawnCircle() {
+      if (count >= TOTAL_TRIALS) {
+        showVisualization();
+        return;
+      }
+
+      const circle = document.getElementById("circle");
+      const maxX = Math.max(window.innerWidth - CIRCLE_SIZE, 0);
+      const maxY = Math.max(window.innerHeight - CIRCLE_SIZE, 0);
+
+      const x = Math.random() * maxX;
+      const y = Math.random() * maxY;
+
+      circle.style.left = x + "px";
+      circle.style.top = y + "px";
+      circle.style.display = "block";
+
+      startTime = performance.now();
+    }
+
+    function handleCircleClick(e) {
+      e.stopPropagation();
+
+      const rt = Math.round(performance.now() - startTime);
+      trials.push(rt);
+
+      document.getElementById("circle").style.display = "none";
+      count++;
+
+      if (count < TOTAL_TRIALS) {
+        setTimeout(spawnCircle, INTER_TRIAL_DELAY);
+      } else {
+        showVisualization();
+      }
+    }
+
+    async function submitTrialData() {
+      for (let i = 0; i < trials.length; i++) {
+        const payload = {
+          Participant_ID: participantId,
+          Trial_Number: i + 1,
+          Reaction_Time: trials[i]
+        };
+
+        await fetch(WEB_APP_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "text/plain;charset=utf-8"
+          },
+          body: JSON.stringify(payload)
+        });
+      }
+    }
+
+    function buildHistogramData(values, binWidth = 50) {
+      const numericValues = values
+        .map(v => Number(v))
+        .filter(v => !isNaN(v));
+
+      if (numericValues.length === 0) {
+        return {
+          labels: [],
+          counts: [],
+          edges: [],
+          minValue: 0,
+          binWidth: binWidth
+        };
+      }
+
+      const minValue = Math.floor(Math.min(...numericValues) / binWidth) * binWidth;
+      const maxValue = Math.ceil(Math.max(...numericValues) / binWidth) * binWidth;
+
+      const edges = [];
+      for (let x = minValue; x <= maxValue + binWidth; x += binWidth) {
+        edges.push(x);
+      }
+
+      const counts = new Array(edges.length - 1).fill(0);
+
+      numericValues.forEach(value => {
+        let binIndex = Math.floor((value - minValue) / binWidth);
+
+        if (binIndex < 0) return;
+        if (binIndex >= counts.length) binIndex = counts.length - 1;
+
+        counts[binIndex]++;
+      });
+
+      const labels = [];
+      for (let i = 0; i < edges.length - 1; i++) {
+        labels.push(`${edges[i]}–${edges[i + 1]} ms`);
+      }
+
+      return {
+        labels,
+        counts,
+        edges,
+        minValue,
+        binWidth
+      };
+    }
+
+    function renderHistogram(allRTs, userAvg) {
+      const ctx = document.getElementById("resultsChart").getContext("2d");
+
+      if (chartInstance) {
+        chartInstance.destroy();
+      }
+
+      const histogram = buildHistogramData(allRTs, 50);
+      const labels = histogram.labels;
+      const counts = histogram.counts;
+      const minValue = histogram.minValue;
+      const binWidth = histogram.binWidth;
+
+      if (labels.length === 0) {
+        chartInstance = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels: ["No data"],
+            datasets: [{
+              label: "Historical Reaction Times",
+              data: [0]
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false
+          }
+        });
+        return;
+      }
+
+      let avgBinIndex = Math.floor((userAvg - minValue) / binWidth);
+      if (avgBinIndex < 0) avgBinIndex = 0;
+      if (avgBinIndex > counts.length - 1) avgBinIndex = counts.length - 1;
+
+      chartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: labels,
+          datasets: [{
+            label: "Historical Reaction Times",
+            data: counts
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              display: true
+            },
+            tooltip: {
+              callbacks: {
+                label: function(context) {
+                  return `Count: ${context.raw}`;
+                }
+              }
+            },
+            annotation: {
+              annotations: {
+                userAvgLine: {
+                  type: "line",
+                  xMin: avgBinIndex,
+                  xMax: avgBinIndex,
+                  borderColor: "red",
+                  borderWidth: 3,
+                  label: {
+                    display: true,
+                    content: `Your Avg: ${Math.round(userAvg)} ms`,
+                    position: "start",
+                    backgroundColor: "red",
+                    color: "white"
+                  }
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              title: {
+                display: true,
+                text: "Reaction Time Bins"
+              }
+            },
+            y: {
+              beginAtZero: true,
+              title: {
+                display: true,
+                text: "Frequency"
+              },
+              ticks: {
+                precision: 0
+              }
+            }
+          }
+        }
+      });
+    }
+
+    async function showVisualization() {
+      document.getElementById("task").style.display = "none";
+      document.getElementById("chart-container").style.display = "block";
+
+      const statusMsg = document.getElementById("status-msg");
+      const userAvg = trials.reduce((sum, val) => sum + val, 0) / trials.length;
+
+      statusMsg.innerText = "Submitting data and loading histogram...";
+
+      try {
+        await submitTrialData();
+
+        const response = await fetch(WEB_APP_URL);
+        const historicalData = await response.json();
+
+        renderHistogram(historicalData, userAvg);
+        statusMsg.innerText = `Your average RT: ${Math.round(userAvg)} ms`;
+      } catch (err) {
+        console.error("Data error:", err);
+        statusMsg.innerText = `Your average RT: ${Math.round(userAvg)} ms (community data unavailable)`;
+        renderHistogram(trials, userAvg);
+      }
+    }
+
+    function resetExperiment() {
+      trials = [];
+      count = 0;
+      startTime = 0;
+      participantId = "";
+
+      document.getElementById("chart-container").style.display = "none";
+      document.getElementById("task").style.display = "none";
+      document.getElementById("welcome").style.display = "block";
+      document.getElementById("pID").value = "";
+      document.getElementById("status-msg").innerText = "Submitting data and loading histogram...";
+
+      if (chartInstance) {
+        chartInstance.destroy();
+        chartInstance = null;
+      }
+    }
+  </script>
+</body>
+</html>
